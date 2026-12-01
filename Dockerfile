@@ -13,7 +13,7 @@ COPY cpu_mem_simulator.c .
 RUN gcc -static -o cpu_mem_simulator cpu_mem_simulator.c
 
 # Stage 2a: Create the minimal scratch based image
-FROM scratch:latest AS final_scratch
+FROM scratch AS final_scratch
 COPY --from=builder /app/cpu_mem_simulator .
 ENTRYPOINT ["./cpu_mem_simulator"]
 
