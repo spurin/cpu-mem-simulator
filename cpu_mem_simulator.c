@@ -3,6 +3,7 @@
 #include <unistd.h>
 #include <string.h>
 #include <sys/time.h>
+#include <time.h>
 #include <signal.h>
 
 #define MILLION 1000000
@@ -14,25 +15,39 @@ void handle_signal(int sig) {
     keep_running = 0;
 }
 
+// Microseconds of CPU time this process has used
+static long long cpu_time_us(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
+    return (long long)ts.tv_sec * MILLION + ts.tv_nsec / 1000;
+}
+
+// Microseconds of wall-clock time, from a clock that never jumps
+static long long wall_time_us(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * MILLION + ts.tv_nsec / 1000;
+}
+
 // Function to simulate CPU load
+// Each one-second cycle burns `millicores` milliseconds of CPU time, measured
+// as CPU time rather than wall-clock time, then sleeps for whatever is left of
+// the second. If a CPU limit throttles the process, the busy phase simply takes
+// longer, so usage settles at the lower of `millicores` and the limit.
 void simulate_cpu_load(int millicores) {
-    long long start_time, current_time;
-    struct timeval time_check;
-    int active_time = millicores * 1000; // Microseconds active
-    int sleep_time = MILLION - active_time; // Microseconds sleeping
+    long long active_time = (long long)millicores * 1000; // Microseconds of CPU time per cycle
 
     while (keep_running) {
-        gettimeofday(&time_check, NULL);
-        start_time = time_check.tv_sec * MILLION + time_check.tv_usec;
+        long long cycle_start = wall_time_us();
+        long long cpu_start = cpu_time_us();
 
-        // Busy-waiting for the duration of active_time
-        do {
-            gettimeofday(&time_check, NULL);
-            current_time = time_check.tv_sec * MILLION + time_check.tv_usec;
-        } while ((current_time - start_time) < active_time && keep_running);
+        // Busy-wait until this cycle's CPU time has actually been used
+        while (keep_running && (cpu_time_us() - cpu_start) < active_time) {
+        }
 
-        // Sleep for the remainder of the second
-        if (keep_running) usleep(sleep_time);
+        // Sleep for the remainder of the second, if any is left
+        long long elapsed = wall_time_us() - cycle_start;
+        if (keep_running && elapsed < MILLION) usleep((useconds_t)(MILLION - elapsed));
     }
 }
 
